@@ -6,7 +6,15 @@ ifneq ($(TARGET), hw)
 endif
 
 VPP_FLAGS += -I ./src/ --vivado.param general.maxThreads=${NUM_CORES} --vivado.synth.jobs ${NUM_CORES}
-VPP_FLAGS += --remote_ip_cache  ./.rabs_ipcache
+# Vivado IP cache for the v++ link: OFF. With cached shell IPs vpl's config_ip_cache step rewrites
+# IP HDL ("renaming refs"); on an IP whose HDL is IEEE-1735 ciphertext (SHELL_PROFILE=enc platforms)
+# that step breaks the envelope ("missing rights_digest_method", "modified since encryption"),
+# the process grows past the host's memory (530 GB peak seen 2026-11-19) and write_hwdef dies
+# with "Fork failed: Cannot allocate memory" (also the 2026-11-13 failure). Cost without the
+# cache: every shell IP is synthesized per link. VPP_IP_CACHE=--remote_ip_cache ./.rabs_ipcache
+# restores the old behaviour for readable-RTL platforms.
+VPP_IP_CACHE ?= --no_ip_cache
+VPP_FLAGS += $(VPP_IP_CACHE)
 
 # Kernel linker flags
 ifdef __ADVANCED_HLS__
