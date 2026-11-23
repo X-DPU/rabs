@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import argparse
+import re
 
 def parse_base_address(raw):
     """Return an int, or None when the IP has no addressable control port.
@@ -75,6 +76,18 @@ static ip_entry_t* find_ip_entry_by_name(const char *name) {
     return NULL; // Return NULL if no match is found
 }
 
+"""
+    # One #define <CU>_BASE per addressable CU too, for code that wants a
+    # compile-time constant (e.g. "krnl_vadd:vadd_1" -> VADD_1_BASE).
+    header_content += "\n// compile-time base address of each compute unit\n"
+    for entry in json_data["ip_layout"]["m_ip_data"]:
+        address = parse_base_address(entry.get("m_base_address"))
+        if address is None:
+            continue
+        sym = re.sub(r"[^A-Za-z0-9]", "_", entry["m_name"].split(":")[-1]).upper()
+        header_content += f"#define {sym}_BASE 0x{address:X}ULL\n"
+
+    header_content += """
 #endif // __IP_TABLE_H__
 """
 

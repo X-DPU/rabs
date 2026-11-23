@@ -9,14 +9,26 @@ VPP_FLAGS += -I ./src/ --vivado.param general.maxThreads=${NUM_CORES} --vivado.s
 VPP_FLAGS += --remote_ip_cache  ./.rabs_ipcache
 
 # Kernel linker flags
-ifdef __ADVANCED_HLS__
-	# adhoc support for fixed clock
+ifneq ($(strip $(__ADVANCED_HLS__)$(__VPP_HLS__)),)
+	# adhoc support for fixed clock (the link clock comes from kernel.cfg [clock])
 	# VPP_LDFLAGS += --clock.defaultFreqHz $(FREQ)
 else
 	VPP_LDFLAGS += --kernel_frequency $(FREQ)
 endif
 
-VPP_LDFLAGS += --vivado.param general.maxThreads=${NUM_CORES}  --vivado.impl.jobs ${NUM_CORES} --vivado.param noc.enableCompilerHiEffort=1 --vivado.param place.preplaceNoC=1 --config ${DEFAULT_CFG}
+# NoC determinism params; an app/platform may override (empty = v++ defaults)
+RABS_NOC_PARAMS ?= --vivado.param noc.enableCompilerHiEffort=1 --vivado.param place.preplaceNoC=1
+VPP_LDFLAGS += --vivado.param general.maxThreads=${NUM_CORES}  --vivado.impl.jobs ${NUM_CORES} $(RABS_NOC_PARAMS) --config ${DEFAULT_CFG}
+
+# Package/link knobs (defaults = the opendpu flow):
+#   XCLBIN_NAME          name of the xclbin package_from_xsa writes in $(BUILD_DIR)
+#   PACKAGE_FLAGS        extra v++ -p flags
+#   BASE_ADDRESS_HEADER  name of the CU base-address header extract_base_address writes
+#   LINK_POST_CMD        shell command run after the v++ link wrote kernel.xsa (e.g. patch its PDI)
+XCLBIN_NAME         ?= opendpu_kernel.xclbin
+PACKAGE_FLAGS       ?= --package.boot_mode=ospi
+BASE_ADDRESS_HEADER ?= opendpu_base_address.h
+LINK_POST_CMD       ?=
 
 
 
@@ -27,32 +39,33 @@ xo: $(BINARY_CONTAINER_OBJS)
 
 $(BUILD_DIR)/kernel.xsa: $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
 	$(VPP) $(VPP_FLAGS) -l $(VPP_LDFLAGS) --temp_dir $(TEMP_DIR)  -o'$(BUILD_DIR)/kernel.xsa' $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
+	$(LINK_POST_CMD)
 
 
 
 
 
 .PHONY: package_from_xsa
-package_from_xsa: $(BUILD_DIR)/opendpu_kernel.xclbin
+package_from_xsa: $(BUILD_DIR)/$(XCLBIN_NAME)
 
 
-$(BUILD_DIR)/opendpu_kernel.xclbin:  $(BUILD_DIR)/kernel.xsa
+$(BUILD_DIR)/$(XCLBIN_NAME):  $(BUILD_DIR)/kernel.xsa
 	@${ECHO} $(BINARY_CONTAINER_OBJS)
-	$(VPP) -p $(BUILD_DIR)/kernel.xsa $(AIE_CONTAINER_OBJS) --temp_dir $(TEMP_DIR)  -t $(TARGET) --platform $(DEVICE) -o $(BUILD_DIR)/opendpu_kernel.xclbin  --package.out_dir $(PACKAGE_OUT)  --package.boot_mode=ospi
-	./mk/script/extract_xclbin.sh  $(BUILD_DIR)/opendpu_kernel.xclbin  $(BUILD_DIR)
+	$(VPP) -p $(BUILD_DIR)/kernel.xsa $(AIE_CONTAINER_OBJS) --temp_dir $(TEMP_DIR)  -t $(TARGET) --platform $(DEVICE) -o $(BUILD_DIR)/$(XCLBIN_NAME)  --package.out_dir $(PACKAGE_OUT)  $(PACKAGE_FLAGS)
+	./mk/script/extract_xclbin.sh  $(BUILD_DIR)/$(XCLBIN_NAME)  $(BUILD_DIR)
 
-$(BUILD_DIR)/ip_layout.json:  $(BUILD_DIR)/opendpu_kernel.xclbin
-	./mk/script/extract_xclbin.sh  $(BUILD_DIR)/opendpu_kernel.xclbin  $(BUILD_DIR)
+$(BUILD_DIR)/ip_layout.json:  $(BUILD_DIR)/$(XCLBIN_NAME)
+	./mk/script/extract_xclbin.sh  $(BUILD_DIR)/$(XCLBIN_NAME)  $(BUILD_DIR)
 
 .PHONY: extract_base_address
-extract_base_address: $(APP_PATH)/$(APP)/opendpu_base_address.h  $(APP_PATH)/$(APP)/kernel_table.h
+extract_base_address: $(APP_PATH)/$(APP)/$(BASE_ADDRESS_HEADER)  $(APP_PATH)/$(APP)/kernel_table.h
 
 
-.PHONY: $(APP_PATH)/$(APP)/opendpu_base_address.h
-$(APP_PATH)/$(APP)/opendpu_base_address.h: $(BUILD_DIR)/ip_layout.json
+.PHONY: $(APP_PATH)/$(APP)/$(BASE_ADDRESS_HEADER)
+$(APP_PATH)/$(APP)/$(BASE_ADDRESS_HEADER): $(BUILD_DIR)/ip_layout.json
 	echo ${APP_PATH}/$(APP)
-	./mk/script/base_address.py $(BUILD_DIR)/ip_layout.json  $(BUILD_DIR)/opendpu_base_address.h
-	cp  $(BUILD_DIR)/opendpu_base_address.h $(APP_PATH)/$(APP)/opendpu_base_address.h
+	./mk/script/base_address.py $(BUILD_DIR)/ip_layout.json  $(BUILD_DIR)/$(BASE_ADDRESS_HEADER)
+	cp  $(BUILD_DIR)/$(BASE_ADDRESS_HEADER) $(APP_PATH)/$(APP)/$(BASE_ADDRESS_HEADER)
 
 
 .PHONY: $(APP_PATH)/$(APP)/kernel_table.h

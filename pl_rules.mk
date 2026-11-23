@@ -9,7 +9,9 @@ UPPER_DIR := $(upperdir)
 
 
 
-ifdef __ADVANCED_HLS__
+ifdef __VPP_HLS__
+include  mk/base/base_vpp_hls_rules.mk
+else ifdef __ADVANCED_HLS__
 include  mk/base/base_vivado_hls_rules.mk
 else
 include  mk/base/base_hls_rules.mk
