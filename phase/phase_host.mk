@@ -1,16 +1,20 @@
 # Host compiler global settings
 CPP_FLAGS += -fmessage-length=0
 CPP_FLAGS += -I ./src/
-CPP_FLAGS += -Wall -O0 -g -rdynamic
+HOST_OPT_FLAGS ?= -Wall -O0 -g -rdynamic
+CPP_FLAGS += $(HOST_OPT_FLAGS)
 
 
 CPP_LDFLAGS += -lrt -lstdc++
 
+# __HOST_NO_XRT__ = true: a plain host program (no OpenCL/XRT, no XILINX_XRT needed)
+ifndef __HOST_NO_XRT__
 include mk/lib/opencl.mk
 
 
 CPP_FLAGS += $(opencl_CPP_FLAGS)
 CPP_LDFLAGS += $(opencl_LDFLAGS)
+endif
 
 
 
@@ -18,7 +22,7 @@ CPP_LDFLAGS += $(opencl_LDFLAGS)
 #HOST_OBJS:= $(addsuffix .o, $(HOST_OBJS_PATH))
 
 ############################## Setting Rules for Host (Building Host Executable) ##############################
-$(EXECUTABLE):  check-xrt | $(HOST_OBJS)
+$(EXECUTABLE):  $(if $(__HOST_NO_XRT__),,check-xrt) | $(HOST_OBJS)
 	@${ECHO} ${LIGHT_BLUE}"Host start linking files"${NC}
 	@${ECHO} $(CPP_LDFLAGS)
 	@$(CXX)   $(CPP_FLAGS) $(CPP_LDFLAGS) $(HOST_OBJS) -Xlinker -o$@ $(CPP_LDFLAGS) $(LIBS)

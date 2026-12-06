@@ -62,3 +62,7 @@ VPP_FLAGS += -D__EMULATION__
 #VPP_LDFLAGS += --advanced.param compiler.enableIncrHwEmu=true
 
 endif
+
+
+# the target platform (path, name, ARM or not) and its setup file -- after kernel.mk set DEVICE
+include mk/phase/phase_platform.mk

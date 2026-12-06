@@ -15,8 +15,11 @@ help::
 	$(ECHO) "  make app=<app name> all TARGET=<sw_emu/hw_emu/hw>"
 
 
+# RABS_CONNECT_INFO=false: no kernel.cfg topology graph (needs python graphviz)
+RABS_CONNECT_INFO ?= true
+
 .PHONY: info
-info: gen_subl_project connect_info
+info: gen_subl_project $(if $(filter true,$(RABS_CONNECT_INFO)),connect_info)
 	mkdir -p $(BUILD_DIR)
 	mkdir -p $(BUILD_DIR)/log_path
 	mkdir -p $(BUILD_DIR)/git
@@ -51,7 +54,9 @@ info: gen_subl_project connect_info
 .PHONY: emconfig connect_info post_compile
 
 post_compile:
+ifeq ($(RABS_CONNECT_INFO),true)
 	cp -f ${DEFAULT_CFG}.json.pdf  $(BUILD_DIR)/
+endif
 	@[ -e ${POST_COMPILE_SCRIPT} ] && { \
 		echo found post compile script ; \
 		./${POST_COMPILE_SCRIPT} ${BUILD_DIR} ;\

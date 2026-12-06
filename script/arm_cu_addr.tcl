@@ -34,7 +34,10 @@ proc odpu_cu_addr_space {sp_name ap_base ap_size} {
     }
     set done 0; set skipped 0
     # kernel control slaves = AXI slaves outside platform_interface hanging off its master pins
-    foreach pin [get_bd_intf_pins -quiet -of_objects [get_bd_cells platform_interface] -filter {MODE == Master && VLNV =~ "xilinx.com:interface:aximm_rtl:*"}] {
+    # (the opendpu shell's kernel-side hierarchy; another platform has none: nothing to do)
+    set pif [get_bd_cells -quiet platform_interface]
+    if {$pif eq ""} { puts "arm_cu_addr: no platform_interface cell -- $sp_name left to assign_bd_address"; return }
+    foreach pin [get_bd_intf_pins -quiet -of_objects $pif -filter {MODE == Master && VLNV =~ "xilinx.com:interface:aximm_rtl:*"}] {
         set net [get_bd_intf_nets -quiet -of_objects $pin]
         if {$net eq ""} continue
         foreach other [get_bd_intf_pins -quiet -of_objects $net -filter {MODE == Slave}] {

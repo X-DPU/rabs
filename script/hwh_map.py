@@ -13,10 +13,15 @@ Since the shell lets the PCIe host reach the kernel control interconnect as well
 not use it: the ARM (CIPS M_AXI_FPD) sees the same registers at 0xA4xx_xxxx. 2026-10-26 the
 ARM version service took the host-view address from the device tree and died with an
 SError. The ARM-side generators (kernel_table.py, base_address.py) therefore take the
-address from the hand-off with master M_AXI_FPD; host_map.py does the same for the host
-with CPM_PCIE_NOC_0.
+address from the hand-off with master M_AXI_FPD (master_view: only when the design HAS that
+master -- on a platform without an ARM, e.g. an Alveo card, ip_layout.json's address is the
+only view and is kept); host_map.py does the same for the host with CPM_PCIE_NOC_0.
 """
 import re, sys, zipfile
+
+
+class NoHandoff(Exception):
+    """the file is not a hardware hand-off and holds none (e.g. an Alveo platform's hw.xsa)"""
 
 
 def read_hwh(path):
@@ -27,7 +32,7 @@ def read_hwh(path):
         if not names:
             names = [n for n in z.namelist() if n.endswith('.hwh')]
         if not names:
-            sys.exit(f"{path}: no .hwh inside")
+            raise NoHandoff(f"{path}: no .hwh inside")
         names.sort(key=lambda n: z.getinfo(n).file_size, reverse=True)   # top level = largest
         return z.read(names[0]).decode('utf-8', errors='replace')
 
@@ -49,8 +54,28 @@ def register_segments(path, master):
     return segs
 
 
+def master_view(path, master):
+    """register_segments(path, master), or None when the design has no such master.
+
+    None means "keep ip_layout.json's address": a design whose platform has no ARM (an
+    Alveo card: the host is the only master of the kernels) or a hand-off without the
+    requested master has exactly one view, and ip_layout.json already holds it. A dict means
+    the master exists; a CU missing from it is not reachable from that master at all.
+    """
+    try:
+        segs = register_segments(path, master)
+    except NoHandoff as e:
+        print(f"hwh_map: {e} -- keeping ip_layout.json's addresses", file=sys.stderr)
+        return None
+    return segs if segs else None
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         sys.exit("usage: hwh_map.py <kernel.xsa|.hwh> <master>")
-    for inst, (b, h) in sorted(register_segments(sys.argv[1], sys.argv[2]).items(), key=lambda kv: kv[1]):
+    try:
+        segs = register_segments(sys.argv[1], sys.argv[2])
+    except NoHandoff as e:
+        sys.exit(str(e))
+    for inst, (b, h) in sorted(segs.items(), key=lambda kv: kv[1]):
         print(f"0x{b:010X}-0x{h:010X} {inst}")

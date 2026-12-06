@@ -5,7 +5,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from hwh_map import register_segments
+from hwh_map import master_view
 
 def parse_base_address(raw):
     """Return an int, or None when the IP has no addressable control port.
@@ -32,8 +32,10 @@ def generate_header(input_json, output_file, xsa=None, master="M_AXI_FPD"):
     # Generate the C header file content
     header_content = "#ifndef IP_LAYOUT_H\n#define IP_LAYOUT_H\n\n// Define base addresses for each module\n"
 
-    # ARM-view addresses from the hand-off when available (see kernel_table.py / hwh_map.py)
-    arm_view = register_segments(xsa, master) if xsa else None
+    # ARM-view addresses from the hand-off when the design has that master; without it (no
+    # ARM on the platform, e.g. an Alveo card) ip_layout.json's address is the only view and
+    # is kept (see kernel_table.py / hwh_map.py master_view)
+    arm_view = master_view(xsa, master) if xsa else None
     for entry in json_data["ip_layout"]["m_ip_data"]:
         # Process m_name to create a C-style constant name
         name = entry["m_name"].split(":")[1].upper().replace(":", "_").replace(".", "_")
