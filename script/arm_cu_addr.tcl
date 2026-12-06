@@ -32,6 +32,12 @@ proc odpu_cu_addr_space {sp_name ap_base ap_size} {
         if {$off eq "" || $rng eq ""} continue
         if {$off >= $ap_base && $off < $ap_end} { lappend used [list $off [expr {$off + $rng}]] }
     }
+    # the slave segments this space maps already: exact segment objects (a name pattern would
+    # also match tx_probe for a cell called tx, or krnl_mm2s_384 for krnl_mm2s)
+    set mapped {}
+    foreach as [get_bd_addr_segs -quiet -of_objects $sp] {
+        foreach ss [get_bd_addr_segs -quiet -of_objects $as] { lappend mapped "$ss" }
+    }
     set done 0; set skipped 0
     # kernel control slaves = AXI slaves outside platform_interface hanging off its master pins
     # (the opendpu shell's kernel-side hierarchy; another platform has none: nothing to do)
@@ -44,8 +50,10 @@ proc odpu_cu_addr_space {sp_name ap_base ap_size} {
             set cell [get_bd_cells -quiet -of_objects $other]
             if {$cell eq "" || [string match "/platform_interface*" $cell]} continue
             foreach seg [get_bd_addr_segs -quiet -of_objects $other] {
-                set cname [get_property NAME $cell]
-                if {[get_bd_addr_segs -quiet -of_objects $sp -filter "NAME =~ *${cname}*"] ne ""} { incr skipped; continue }
+                if {[lsearch -exact $mapped "$seg"] >= 0} {
+                    puts "arm_cu_addr: $seg already in $sp_name -- kept"
+                    incr skipped; continue
+                }
                 set rng [get_property RANGE $seg]
                 if {$rng eq "" || $rng <= 0} continue
                 set off $ap_base; set placed 0

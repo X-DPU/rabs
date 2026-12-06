@@ -47,7 +47,7 @@ def generate_header(input_json, output_file, xsa=None, master="M_AXI_FPD"):
         if arm_view is not None:
             inst = entry["m_name"].split(":")[-1]
             if inst not in arm_view:
-                header_content += f"// {name}_BASE_ADDR omitted: no {master} address in the hand-off (host view 0x{address:X})\n"
+                header_content += f"// {name}_BASE_ADDR omitted: no {master} address in the linked design (host view 0x{address:X})\n"
                 continue
             address = arm_view[inst][0]
         header_content += f"#define {name}_BASE_ADDR    0x{address:X}\n"

@@ -44,12 +44,12 @@ def resolve_entries(json_data, xsa=None, master="M_AXI_FPD"):
         name = entry["m_name"]
         address = parse_base_address(entry.get("m_base_address"))
         if address is None:
-            left_out.append((name, entry.get("m_base_address")))
+            left_out.append((name, f"no addressable control port: {name} (m_base_address={entry.get('m_base_address')})"))
             continue
         if segs is not None:
             inst = name.split(":")[-1]
             if inst not in segs:
-                left_out.append((name, f"no {master} address in the hand-off (host view 0x{address:X})"))
+                left_out.append((name, f"no {master} address in the linked design: {name} (host view 0x{address:X})"))
                 continue
             address = segs[inst][0]
         entries.append((name, address))
@@ -84,8 +84,8 @@ static ip_entry_t ip_entries[] = {
     for name, address in entries:
         header_content += f'    {{"{name}", 0x{address:X}}},\n'
 
-    for name, raw in left_out:
-        header_content += f'    // omitted, no addressable control port: {name} (m_base_address={raw})\n'
+    for name, why in left_out:
+        header_content += f'    // omitted, {why}\n'
 
     header_content += """
 };

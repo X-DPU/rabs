@@ -6,9 +6,9 @@ ifneq ($(TARGET), hw)
 endif
 
 VPP_FLAGS += -I ./src/ --vivado.param general.maxThreads=${NUM_CORES} --vivado.synth.jobs ${NUM_CORES}
-# Vivado IP cache for the link: VPP_IP_CACHE comes from mk/component/pl.mk (off for a board
-# whose shell has encrypted IP sources: the VCK5000 with the opendpu shell) or the default
-# --remote_ip_cache ./.rabs_ipcache (mk/phase/phase_platform.mk).
+# Vivado IP cache for the link: VPP_IP_CACHE comes from mk/component/pl.mk (off when the shell's
+# rabs_shell.mk says RABS_SHELL_IP_CACHE = 0) or the default --remote_ip_cache ./.rabs_ipcache
+# (mk/phase/phase_platform.mk).
 VPP_FLAGS += $(VPP_IP_CACHE)
 
 # Kernel linker flags
@@ -27,11 +27,14 @@ VPP_LDFLAGS += --vivado.param general.maxThreads=${NUM_CORES}  --vivado.impl.job
 # post-system-link hook). Where an ARM runs programs from kernel_table.h AND the host also
 # reaches the kernel control interconnect (the opendpu shell), Vivado's automatic assignment
 # gives a CU only one master's view and the 64 KB CUs end up host-only. RABS_ARM_CU_ADDR = 1 | 0
-# comes from mk/component/arm.mk (on for an ARM board whose shell sets RABS_SHELL_HOST_CTRL:
-# the VCK5000 with the opendpu shell); every other board links exactly as before.
+# comes from mk/component/arm.mk (on for an ARM board whose shell's rabs_shell.mk sets
+# RABS_SHELL_HOST_CTRL = 1: the opendpu secure shell); every other board links exactly as before.
+# v++ has one slot for this hook: when the app already fills it (VPP_FLAGS, VPP_LDFLAGS or an
+# [advanced] param= line of its kernel.cfg), the app's hook wins and rabs says so.
+RABS_APP_POSTLINK_HOOK := $(strip $(findstring userPostSysLinkOverlayTcl,$(VPP_FLAGS) $(VPP_LDFLAGS)) $(if $(wildcard $(DEFAULT_CFG)),$(shell grep -l userPostSysLinkOverlayTcl $(DEFAULT_CFG) 2>/dev/null)))
 ifeq ($(RABS_ARM_CU_ADDR),1)
-ifneq ($(findstring userPostSysLinkOverlayTcl,$(VPP_LDFLAGS)),)
-$(warning rabs: VPP_LDFLAGS already sets compiler.userPostSysLinkOverlayTcl; mk/script/arm_cu_addr.tcl not added)
+ifneq ($(RABS_APP_POSTLINK_HOOK),)
+$(warning rabs: the app sets compiler.userPostSysLinkOverlayTcl ($(RABS_APP_POSTLINK_HOOK)); mk/script/arm_cu_addr.tcl not added -- call it from that hook for the ARM-view addresses)
 else
 VPP_LDFLAGS += --advanced.param compiler.userPostSysLinkOverlayTcl=$(abspath mk/script/arm_cu_addr.tcl)
 endif
@@ -75,15 +78,15 @@ $(BUILD_DIR)/ip_layout.json:  $(BUILD_DIR)/$(XCLBIN_NAME)
 	./mk/script/extract_xclbin.sh  $(BUILD_DIR)/$(XCLBIN_NAME)  $(BUILD_DIR)
 
 .PHONY: extract_base_address
-extract_base_address: $(APP_PATH)/$(APP)/$(BASE_ADDRESS_HEADER)  $(APP_PATH)/$(APP)/kernel_table.h $(APP_PATH)/$(APP)/opendpu_app_host_map.h
+extract_base_address: $(APP_PATH)/$(APP)/$(BASE_ADDRESS_HEADER)  $(APP_PATH)/$(APP)/kernel_table.h $(BUILD_DIR)/opendpu_app_host_map.h
 
 # host (PCIe BAR2) view of the app's CUs, for the opendpu host driver (the RDMA endpoint
-# since the stack left the shell); copied to ../release, where driver/Makefile looks, only
-# when the design has host-visible CUs (an ARM-only platform yields an empty map).
-.PHONY: $(APP_PATH)/$(APP)/opendpu_app_host_map.h
-$(APP_PATH)/$(APP)/opendpu_app_host_map.h: $(BUILD_DIR)/kernel.xsa
+# since the stack left the shell). It stays in $(BUILD_DIR) -- a file in the app's source tree
+# is untracked there and would mark the app version dirty -- and goes to ../release, where
+# driver/Makefile and make_release.sh look, only when the design has host-visible CUs.
+.PHONY: $(BUILD_DIR)/opendpu_app_host_map.h
+$(BUILD_DIR)/opendpu_app_host_map.h: $(BUILD_DIR)/kernel.xsa
 	./mk/script/host_map.py $(BUILD_DIR)/kernel.xsa $(BUILD_DIR)/opendpu_app_host_map.h
-	cp $(BUILD_DIR)/opendpu_app_host_map.h $(APP_PATH)/$(APP)/opendpu_app_host_map.h
 	@if grep -q '^#define SEG_' $(BUILD_DIR)/opendpu_app_host_map.h; then mkdir -p ../release && cp $(BUILD_DIR)/opendpu_app_host_map.h ../release/opendpu_app_host_map.h; fi
 
 
@@ -114,6 +117,7 @@ $(BUILD_DIR)/kernel.xclbin:  $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
 # xclbin); without a board the old choice (AI Engine app -> xsa, PL app -> xclbin) stays
 ifeq ($(RABS_LINK_OUTPUT), xsa)
 	$(VPP) $(VPP_FLAGS) -l $(VPP_LDFLAGS) --temp_dir $(TEMP_DIR)  -o'$(BUILD_DIR)/kernel.xsa' $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
+	$(LINK_POST_CMD)
 	$(VPP) -p $(BUILD_DIR)/kernel.xsa $(AIE_CONTAINER_OBJS) --temp_dir $(TEMP_DIR)  -t $(TARGET) --platform $(DEVICE) -o $(BUILD_DIR)/kernel.xclbin  --package.out_dir $(PACKAGE_OUT)  --package.boot_mode=ospi
 
 else ifeq ($(RABS_LINK_OUTPUT), xclbin)

@@ -14,26 +14,22 @@ dm_rd / dm_wr CUs after they left the shell, doc/secure-shell.md section 6) thro
 same ODPU_BAR2_OFF() it uses for shell blocks. Segments the shell already publishes are
 skipped (the shell header owns them); only CUs the link added appear here.
 """
-import re, sys, zipfile, io
+import os, re, sys
 
-def read_hwh(path):
-    if path.endswith('.hwh'):
-        return open(path, 'r', errors='replace').read()
-    with zipfile.ZipFile(path) as z:
-        names = [n for n in z.namelist() if n.endswith('.hwh') and '/' not in n.strip('/')]
-        if not names:
-            names = [n for n in z.namelist() if n.endswith('.hwh')]
-        if not names:
-            sys.exit(f"{path}: no .hwh inside")
-        # the top-level design hand-off is the largest one
-        names.sort(key=lambda n: z.getinfo(n).file_size, reverse=True)
-        return z.read(names[0]).decode('utf-8', errors='replace')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from hwh_map import read_hwh, NoHandoff   # same top-level hand-off choice as kernel_table.py
+
 
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
     src, out = sys.argv[1], sys.argv[2]
-    hwh = read_hwh(src)
+    try:
+        hwh = read_hwh(src)
+    except NoHandoff as e:
+        # no hand-off, no host view: an empty map, like a design without host-visible CUs
+        print(f"host_map.py: {e} -- writing an empty map", file=sys.stderr)
+        hwh = ""
     rx = re.compile(r'<MEMRANGE\s+([^>]*)/>')
     attr = re.compile(r'(\w+)="([^"]*)"')
     segs = {}

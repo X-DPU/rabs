@@ -21,36 +21,83 @@ import re, sys, zipfile
 
 
 class NoHandoff(Exception):
-    """the file is not a hardware hand-off and holds none (e.g. an Alveo platform's hw.xsa)"""
+    """the file holds no hardware hand-off (e.g. an Alveo platform's hw.xsa, or not a zip)"""
+
+
+def _top_hwh(z):
+    """The top-level hand-off of an XSA.
+
+    A linked design's sysdef.xml names every hand-off with its place in the design: the top
+    block design is the DEFAULT_BD whose DESIGN_HIERARCHY is a single instance (opendpu:
+    project_1.hwh at 'dpu_platform_instance'); sub-designs sit deeper or are SCOPED/REFERENCE
+    BDs. Without a sysdef (a platform XSA), the top BD is the root .hwh whose name prefixes
+    the most other hand-off names (vitis_design.hwh before vitis_design_CIPS_0_0.hwh and the
+    PS sub-BD bd_57a1_pspmc_0_0.hwh, which is larger); the size decides only a tie.
+    """
+    names = set(z.namelist())
+    roots = [n for n in names if n.endswith('.hwh') and '/' not in n.strip('/')]
+    if 'sysdef.xml' in names:
+        sysdef = z.read('sysdef.xml').decode('utf-8', errors='replace')
+        tops = []
+        for f in re.finditer(r'<File\s+([^>]*)>', sysdef):
+            a = dict(re.findall(r'(\w+)="([^"]*)"', f.group(1)))
+            if a.get('Type') == 'HW_HANDOFF' and a.get('BD_TYPE') == 'DEFAULT_BD' \
+                    and '/' not in a.get('DESIGN_HIERARCHY', '/') and a.get('Name') in names:
+                tops.append(a['Name'])
+        if len(tops) == 1:
+            return tops[0]
+    if not roots:
+        all_hwh = [n for n in names if n.endswith('.hwh')]
+        if not all_hwh:
+            return None
+        roots = all_hwh
+    stems = [r[:-4] for r in roots]
+    def prefixes(r):
+        st = r[:-4]
+        return sum(1 for o in stems if o != st and o.startswith(st + '_'))
+    return max(roots, key=lambda r: (prefixes(r), z.getinfo(r).file_size))
 
 
 def read_hwh(path):
     if path.endswith('.hwh'):
         return open(path, 'r', errors='replace').read()
-    with zipfile.ZipFile(path) as z:
-        names = [n for n in z.namelist() if n.endswith('.hwh') and '/' not in n.strip('/')]
-        if not names:
-            names = [n for n in z.namelist() if n.endswith('.hwh')]
-        if not names:
-            raise NoHandoff(f"{path}: no .hwh inside")
-        names.sort(key=lambda n: z.getinfo(n).file_size, reverse=True)   # top level = largest
-        return z.read(names[0]).decode('utf-8', errors='replace')
+    try:
+        with zipfile.ZipFile(path) as z:
+            top = _top_hwh(z)
+            if top is None:
+                raise NoHandoff(f"{path}: no .hwh inside")
+            return z.read(top).decode('utf-8', errors='replace')
+    except zipfile.BadZipFile:
+        raise NoHandoff(f"{path}: not a zip archive (no hand-off)")
 
 
 def register_segments(path, master):
-    """{instance: (base, high)} of the REGISTER segments `master` can reach (lowest base per cell)."""
+    """{instance: (base, high)} of the REGISTER segments `master` can reach, one per cell.
+
+    A cell with several register blocks is addressed through its control port: the segment
+    on s_axi_control (any slave interface whose name contains 'control') wins; otherwise the
+    lowest one, with a warning, since the base of such a cell is ambiguous.
+    """
     hwh = read_hwh(path)
     rx = re.compile(r'<MEMRANGE\s+([^>]*)/>')
     attr = re.compile(r'(\w+)="([^"]*)"')
-    segs = {}
+    found = {}
     for m in rx.finditer(hwh):
         a = dict(attr.findall(m.group(1)))
         if a.get('MASTERBUSINTERFACE') != master or a.get('MEMTYPE') != 'REGISTER':
             continue
         inst = a.get('INSTANCE', '')
-        base, high = int(a['BASEVALUE'], 16), int(a['HIGHVALUE'], 16)
-        if inst not in segs or base < segs[inst][0]:
-            segs[inst] = (base, high)
+        rng = (int(a['BASEVALUE'], 16), int(a['HIGHVALUE'], 16), a.get('SLAVEBUSINTERFACE', ''))
+        if rng not in found.setdefault(inst, []):
+            found[inst].append(rng)
+    segs = {}
+    for inst, rngs in found.items():
+        ctrl = [r for r in rngs if 'control' in r[2].lower()]
+        pick = min(ctrl or rngs)
+        if len(rngs) > 1 and not ctrl:
+            print(f"hwh_map: {inst} has {len(rngs)} register blocks on {master} and none is a control "
+                  f"port -- using the lowest, 0x{pick[0]:X} ({pick[2]})", file=sys.stderr)
+        segs[inst] = (pick[0], pick[1])
     return segs
 
 
