@@ -1,63 +1,54 @@
-# phase_platform.mk -- platform -> board -> component rules, under the app.
-# Read at the end of phase_app.mk: after the app's kernel.mk (which picks the platform with
-# DEVICE, and whose settings win over everything here), before phase_misc / phase_sw / phase_hw.
+# phase_platform.mk -- platform (device family) -> board -> component rules, under the app.
+# Read at the end of phase_app.mk: after the app's kernel.mk (DEVICE, and BOARD when the app
+# sets it), before phase_misc / phase_sw / phase_hw. Everything is fixed, nothing is detected:
 #
-# Every layer file sets with ?= (the first value wins, so the app's kernel.mk and the command
-# line still override) and may add defines or flags with +=. Most specific first:
-#   1. platform    the Vitis platform the app links against (DEVICE)
-#        RABS_PLATFORM_XPFM  the .xpfm: DEVICE when it is a path, else the name looked up the way
-#                            v++ does (PLATFORM_REPO_PATHS, /opt/xilinx/platforms,
-#                            $XILINX_VITIS/base_platforms); empty for a part number / unknown name
-#        RABS_PLATFORM_DIR   the platform path;  RABS_PLATFORM_NAME  e.g. opendpu_xrt
-#        RABS_PLATFORM_ARM   1 when its sw/*.spfm has an ARM processor group (cpuType cortex-a*)
-#      setup files: $(RABS_PLATFORM_MK) (explicit), $(RABS_PLATFORM_DIR)/rabs_platform.mk (shipped
-#      next to the .xpfm by the platform owner), mk/platform/$(RABS_PLATFORM_NAME).mk (kept here).
-#      They state the platform's facts: RABS_BOARD, RABS_COMPONENTS, RABS_PLATFORM_HOST_CTRL (the
-#      PCIe host also reaches the kernel control interconnect), RABS_PLATFORM_ENCRYPTED_IP (the
-#      platform's IP sources are IEEE-1735 ciphertext).
-#   2. board       the card: mk/board/$(RABS_BOARD).mk -> RABS_BOARD_PART, RABS_BOARD_COMPONENTS.
-#                  RABS_BOARD defaults to the AMD platform naming xilinx_<board>_...
-#   3. components  RABS_COMPONENTS (default: what the board has, minus the ARM when the platform
-#                  declares no ARM processor): mk/component/<c>.mk for each of pl aie arm host --
-#                  the rules that component needs, decided from the platform facts.
-#   4. defaults    mk/platform/default.mk: rabs' behaviour from before this layering.
-# RABS_PLATFORM_FILES lists what was read. RABS_DEFINES (-DRABS_BOARD_<B> -DRABS_HAS_<C>...) is
-# there for an app to add (CPP_FLAGS / ARM_CPP_FLAGS / VPP_FLAGS += $(RABS_DEFINES)); nothing
-# adds it on its own. Settings consumed by kernel.mk's own includes while it is read
-# (ARM_SYSROOT in mk/lib/ps.mk) cannot come from here: give them in kernel.mk or on the command line.
+#   BOARD                    the card: set by the app's kernel.mk or on the command line, else
+#                            looked up in the table below from the Vitis platform (DEVICE)
+#   mk/board/$(BOARD).mk     the board: includes its platform file, states its part, its
+#                            components (RABS_COMPONENTS) and the facts of the shell it runs
+#                            (RABS_SHELL_HOST_CTRL, RABS_SHELL_ENCRYPTED_IP)
+#   mk/platform/<family>.mk  the device family, which is the build flow:
+#                              ultrascale  pure FPGA (Alveo)       pl host     link -> xclbin
+#                              versal      FPGA + ARM + AI Engine  pl arm aie  link -> xsa -> package
+#                              zynq        FPGA + ARM (MPSoC)      pl arm      link -> xclbin
+#   mk/component/<c>.mk      the rules a component needs, decided from the board's facts
+#   the end of this file     rabs' behaviour from before, for whatever is still unset
+# Every file sets with ?= (an app's kernel.mk and the command line override it); a board can
+# also come from RABS_BOARD_MK=<file>. RABS_PLATFORM_FILES lists what was read. RABS_DEFINES
+# (-DRABS_BOARD_<B> -DRABS_PLATFORM_<F> -DRABS_HAS_<C>...) is there for an app that wants it
+# (CPP_FLAGS / ARM_CPP_FLAGS / VPP_FLAGS += $(RABS_DEFINES)); nothing adds it on its own.
 
-# ---- 1. platform -------------------------------------------------------------------------
-ifeq ($(origin RABS_PLATFORM_XPFM),undefined)
-RABS_PLATFORM_XPFM := $(firstword $(if $(filter %.xpfm,$(DEVICE)),$(wildcard $(DEVICE)),$(foreach d,$(subst :, ,$(PLATFORM_REPO_PATHS)) /opt/xilinx/platforms $(XILINX_VITIS)/base_platforms,$(wildcard $(d)/$(DEVICE)/$(DEVICE).xpfm))))
-endif
-RABS_PLATFORM_DIR  ?= $(patsubst %/,%,$(dir $(RABS_PLATFORM_XPFM)))
-RABS_PLATFORM_NAME ?= $(if $(RABS_PLATFORM_XPFM),$(basename $(notdir $(RABS_PLATFORM_XPFM))),$(strip $(DEVICE)))
-ifeq ($(origin RABS_PLATFORM_ARM),undefined)
-RABS_PLATFORM_ARM := $(if $(RABS_PLATFORM_XPFM),$(if $(shell grep -ls 'cpuType="cortex-a' $(RABS_PLATFORM_DIR)/sw/*.spfm $(RABS_PLATFORM_DIR)/sw/*/*.spfm 2>/dev/null),1))
-endif
-RABS_PLATFORM_SETUP := $(wildcard $(RABS_PLATFORM_MK) $(if $(RABS_PLATFORM_DIR),$(RABS_PLATFORM_DIR)/rabs_platform.mk) mk/platform/$(RABS_PLATFORM_NAME).mk)
-ifneq ($(RABS_PLATFORM_SETUP),)
-include $(RABS_PLATFORM_SETUP)
-endif
+# ---- which board: fixed table of the Vitis platforms this tree builds for ----------------
+RABS_BOARD_OF.opendpu_xrt                           := vck5000
+RABS_BOARD_OF.xilinx_vck5000_gen4x8_qdma_2_202220_1 := vck5000
+RABS_BOARD_OF.xilinx_vck190_base_202210_1           := vck190
+RABS_BOARD_OF.xilinx_vck190_base_dfx_202210_1       := vck190
+RABS_BOARD_OF.xilinx_vmk180_base_202210_1           := vmk180
+RABS_BOARD_OF.xilinx_u55c_gen3x16_xdma_3_202210_1   := u55c
+RABS_BOARD_OF.xilinx_u280_gen3x16_xdma_1_202211_1   := u280
+RABS_BOARD_OF.xilinx_u280_xdma_201920_3             := u280
+RABS_BOARD_OF.xilinx_u250_gen3x16_xdma_3_1_202020_1 := u250
+RABS_BOARD_OF.xilinx_u250_gen3x16_xdma_4_1_202210_1 := u250
+RABS_BOARD_OF.xilinx_u50_gen3x16_xdma_201920_3      := u50
+BOARD ?= $(RABS_BOARD_OF.$(basename $(notdir $(strip $(DEVICE)))))
 
-# ---- 2. board ----------------------------------------------------------------------------
-RABS_BOARD ?= $(if $(filter xilinx_%,$(RABS_PLATFORM_NAME)),$(word 2,$(subst _, ,$(RABS_PLATFORM_NAME))))
-RABS_BOARD_FILE := $(wildcard mk/board/$(RABS_BOARD).mk)
-ifneq ($(RABS_BOARD_FILE),)
-include $(RABS_BOARD_FILE)
+# ---- board (which includes its platform file), then the components' rules -----------------
+RABS_BOARD_MK ?= $(if $(strip $(BOARD)),mk/board/$(strip $(BOARD)).mk)
+ifneq ($(strip $(RABS_BOARD_MK)),)
+include $(RABS_BOARD_MK)
 endif
-
-# ---- 3. components -----------------------------------------------------------------------
-RABS_COMPONENTS ?= $(if $(RABS_PLATFORM_XPFM),$(if $(RABS_PLATFORM_ARM),$(RABS_BOARD_COMPONENTS),$(filter-out arm,$(RABS_BOARD_COMPONENTS))),$(RABS_BOARD_COMPONENTS))
+RABS_COMPONENTS ?= $(RABS_PLATFORM_COMPONENTS)
 RABS_COMPONENT_FILES := $(wildcard $(foreach c,$(RABS_COMPONENTS),mk/component/$(c).mk))
 ifneq ($(RABS_COMPONENT_FILES),)
 include $(RABS_COMPONENT_FILES)
 endif
 
-# ---- 4. defaults -------------------------------------------------------------------------
-include mk/platform/default.mk
+# ---- defaults: the behaviour before boards and platforms ----------------------------------
+RABS_ARM_CU_ADDR ?= 0
+VPP_IP_CACHE     ?= --remote_ip_cache ./.rabs_ipcache
+# without a platform file the generic build rule keeps its old choice: an AI Engine app links
+# to kernel.xsa, a PL app to kernel.link.xclbin
+RABS_LINK_OUTPUT ?= $(if $(filter true,$(__AIE_SET__)),xsa,$(if $(filter true,$(__PL_SET__)),xclbin))
 
-RABS_PLATFORM_FILES := $(RABS_PLATFORM_SETUP) $(RABS_BOARD_FILE) $(RABS_COMPONENT_FILES) mk/platform/default.mk
-ifeq ($(origin RABS_DEFINES),undefined)
-RABS_DEFINES := $(strip $(shell echo '$(if $(RABS_BOARD),-DRABS_BOARD_$(RABS_BOARD)) $(foreach c,$(RABS_COMPONENTS),-DRABS_HAS_$(c))' | tr a-z A-Z))
-endif
+RABS_PLATFORM_FILES := $(filter mk/board/% mk/platform/% mk/component/% $(RABS_BOARD_MK),$(MAKEFILE_LIST))
+RABS_DEFINES := $(strip $(shell echo '$(if $(strip $(BOARD)),-DRABS_BOARD_$(strip $(BOARD))) $(if $(RABS_PLATFORM),-DRABS_PLATFORM_$(RABS_PLATFORM)) $(foreach c,$(RABS_COMPONENTS),-DRABS_HAS_$(c))' | tr a-z A-Z))

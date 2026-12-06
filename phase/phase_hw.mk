@@ -6,9 +6,9 @@ ifneq ($(TARGET), hw)
 endif
 
 VPP_FLAGS += -I ./src/ --vivado.param general.maxThreads=${NUM_CORES} --vivado.synth.jobs ${NUM_CORES}
-# Vivado IP cache for the link: VPP_IP_CACHE is decided by the platform layers
-# (mk/phase/phase_platform.mk; mk/component/pl.mk: off for a platform with encrypted IP
-# sources such as the opendpu shell, else --remote_ip_cache ./.rabs_ipcache as always).
+# Vivado IP cache for the link: VPP_IP_CACHE comes from mk/component/pl.mk (off for a board
+# whose shell has encrypted IP sources: the VCK5000 with the opendpu shell) or the default
+# --remote_ip_cache ./.rabs_ipcache (mk/phase/phase_platform.mk).
 VPP_FLAGS += $(VPP_IP_CACHE)
 
 # Kernel linker flags
@@ -26,12 +26,10 @@ VPP_LDFLAGS += --vivado.param general.maxThreads=${NUM_CORES}  --vivado.impl.job
 # ARM-view address of every kernel control slave (mk/script/arm_cu_addr.tcl, a v++
 # post-system-link hook). Where an ARM runs programs from kernel_table.h AND the host also
 # reaches the kernel control interconnect (the opendpu shell), Vivado's automatic assignment
-# gives a CU only one master's view and the 64 KB CUs end up host-only. The platform layers
-# decide (mk/component/arm.mk: on when the platform has an ARM AND RABS_PLATFORM_HOST_CTRL, as
-# the opendpu shell; Alveo and every other platform link exactly as before):
-#   RABS_ARM_CU_ADDR = 1 | 0 | auto (on when RABS_PLATFORM_ARM)
-RABS_ARM_CU_ADDR_ON := $(if $(filter auto,$(RABS_ARM_CU_ADDR)),$(RABS_PLATFORM_ARM),$(filter 1,$(RABS_ARM_CU_ADDR)))
-ifeq ($(RABS_ARM_CU_ADDR_ON),1)
+# gives a CU only one master's view and the 64 KB CUs end up host-only. RABS_ARM_CU_ADDR = 1 | 0
+# comes from mk/component/arm.mk (on for an ARM board whose shell sets RABS_SHELL_HOST_CTRL:
+# the VCK5000 with the opendpu shell); every other board links exactly as before.
+ifeq ($(RABS_ARM_CU_ADDR),1)
 ifneq ($(findstring userPostSysLinkOverlayTcl,$(VPP_LDFLAGS)),)
 $(warning rabs: VPP_LDFLAGS already sets compiler.userPostSysLinkOverlayTcl; mk/script/arm_cu_addr.tcl not added)
 else
@@ -112,11 +110,13 @@ xsa_bitstream: $(BUILD_DIR)/kernel.xsa
 ############################## Setting Rules for Binary Containers (Building Kernels) ##############################
 $(BUILD_DIR)/kernel.xclbin:  $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
 	@${ECHO} $(BINARY_CONTAINER_OBJS)
-ifeq ($(__AIE_SET__), true)
+# the flow is the platform's (mk/platform/<family>.mk: versal -> xsa, ultrascale / zynq ->
+# xclbin); without a board the old choice (AI Engine app -> xsa, PL app -> xclbin) stays
+ifeq ($(RABS_LINK_OUTPUT), xsa)
 	$(VPP) $(VPP_FLAGS) -l $(VPP_LDFLAGS) --temp_dir $(TEMP_DIR)  -o'$(BUILD_DIR)/kernel.xsa' $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
 	$(VPP) -p $(BUILD_DIR)/kernel.xsa $(AIE_CONTAINER_OBJS) --temp_dir $(TEMP_DIR)  -t $(TARGET) --platform $(DEVICE) -o $(BUILD_DIR)/kernel.xclbin  --package.out_dir $(PACKAGE_OUT)  --package.boot_mode=ospi
 
-else ifeq ($(__PL_SET__), true)
+else ifeq ($(RABS_LINK_OUTPUT), xclbin)
 	$(VPP) $(VPP_FLAGS) -l $(VPP_LDFLAGS) --temp_dir $(TEMP_DIR)  -o'$(BUILD_DIR)/kernel.link.xclbin' $(BINARY_CONTAINER_OBJS)
 	$(VPP) -p $(BUILD_DIR)/kernel.link.xclbin --temp_dir $(TEMP_DIR) -t $(TARGET) --platform $(DEVICE) --package.out_dir $(PACKAGE_OUT) -o $(BUILD_DIR)/kernel.xclbin
 else
