@@ -65,3 +65,42 @@ list), `RABS_ADD_DEFINES = 1` adds `-DRABS_BOARD_<B> -DRABS_PLATFORM_<F> -DRABS_
 CPP_FLAGS, ARM_CPP_FLAGS and VPP_FLAGS. Values are stripped (a trailing `# comment` is fine) and
 checked: `RABS_ARM_CU_ADDR` is 1 or 0, `RABS_LINK_OUTPUT` is xsa or xclbin. Also available:
 `RABS_PLATFORM`, `RABS_COMPONENTS`, `RABS_BOARD_PART`, `RABS_PLATFORM_FILES` (what was read).
+
+## Post-route timing repair (`TIMING_REPAIR`, opt-in)
+
+Default off (`TIMING_REPAIR ?= 0`): the v++ link rule is exactly the plain link.
+
+With `TIMING_REPAIR=1`, when the v++ link (`$(BUILD_DIR)/kernel.xsa`) fails **only because no
+implementation run met timing** (`[VPL 60-704] ... none of the implementation runs can meet timing`
+with `--vivado.impl.strategies`, or a single run's `design did not meet timing`, found in
+`$(TEMP_DIR)/link/vivado/vpl/vivado.log` of that link), rabs
+
+1. runs `script/timing_repair.sh $(TEMP_DIR)`: reads every `impl_*` run's final WNS/WHS, opens the best
+   run's newest routed checkpoint (`dr_routed_timing.dcp`, else `*_postroute_physopt.dcp`, `*_routed.dcp`)
+   and runs `tcl/timing_repair.tcl`, a keep-best loop over a step list (`phys_opt_design` directives,
+   `route_design -tns_cleanup`): a step is kept only if WNS improves (or TNS at equal WNS) with WHS >= 0
+   and the route intact, otherwise the design goes back to the best checkpoint; it stops at WNS >= 0;
+2. if the result closes timing (WNS, WHS, TPWS >= 0, 0 routing errors), reruns the same v++ link with
+   `--reuse_impl $(TIMING_REPAIR_DIR)/best.dcp` (v++ only writes the device image and the fixed XSA),
+   then `LINK_POST_CMD`.
+
+The relink drops `--vivado.impl.strategies` from `VPP_LDFLAGS`: with it, v++ 2026.1 `--reuse_impl` writes the
+fixed XSA to `link/vivado/vpl/` and never produces `-o kernel.xsa` (although it logs "Created").
+`--reuse_impl` reruns only the vpl step (open the dcp, timing check, `write_device_image` ->
+`link/int/system.pdi` + `system.bif`, `write_hw_platform`), rtdgen and xclbinutil -- about 8 min.
+
+Any other link failure, or a repair that does not close timing, fails the build as before.
+Output: `$(TEMP_DIR)/timing_repair/{best.dcp,repair.log,final_timing.rpt,route_status.rpt,result.txt}`;
+one line per repair (run, WNS before -> after) in `$(BUILD_DIR)/timing_repair.log`.
+
+| knob | default | |
+|---|---|---|
+| `TIMING_REPAIR` | `0` | `1` = repair a link that failed timing |
+| `TIMING_REPAIR_STEPS` | see `script/timing_repair.sh` | Tcl commands separated by `;` (no single quotes) |
+| `TIMING_REPAIR_THREADS` | `$(NUM_CORES)` | Vivado `general.maxThreads` of the repair |
+| `TIMING_REPAIR_DIR` | `$(TEMP_DIR)/timing_repair` | repair output |
+| `TIMING_REPAIR_LOG` | `$(BUILD_DIR)/timing_repair.log` | one-line results |
+| `REUSE_IMPL_LDFLAGS` | | extra v++ flags of the `--reuse_impl` relink |
+
+Standalone: `make timing_repair` (repair only, on the runs in `$(TEMP_DIR)`);
+`make link_reuse_impl [DCP=<routed dcp>]` (v++ link `--reuse_impl`, then `LINK_POST_CMD`).

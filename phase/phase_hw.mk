@@ -57,8 +57,65 @@ xo: $(BINARY_CONTAINER_OBJS)
 	@${ECHO} "build all xo:" $(BINARY_CONTAINER_OBJS)
 
 
+# Post-route timing repair (opt-in; default off = the plain link above, unchanged):
+#   TIMING_REPAIR=1        when the v++ link fails ONLY because no implementation run met timing
+#                          ([VPL 60-704] "none of the implementation runs can meet timing", or a
+#                          single run's "design did not meet timing"), run script/timing_repair.sh
+#                          on the best run's routed checkpoint (keep-best loop of phys_opt_design /
+#                          route_design -tns_cleanup); when that closes timing (WNS, WHS, TPWS >= 0,
+#                          fully routed), rerun the same v++ link with --reuse_impl <best.dcp>
+#                          (packaging only), then LINK_POST_CMD. Any other link failure fails as before.
+#   TIMING_REPAIR_STEPS    the step list, Tcl commands separated by ';' (default: script/timing_repair.sh)
+#   TIMING_REPAIR_THREADS  Vivado threads of the repair (default NUM_CORES)
+#   TIMING_REPAIR_DIR      output: best.dcp repair.log final_timing.rpt route_status.rpt result.txt
+#   TIMING_REPAIR_LOG      one line per repair (run, WNS before/after, result) is appended here
+#   REUSE_IMPL_LDFLAGS     extra v++ flags of the --reuse_impl relink
+# The --reuse_impl relink drops --vivado.impl.strategies from VPP_LDFLAGS: with it, v++ 2026.1 writes
+# the fixed XSA to link/vivado/vpl/ instead of link/int/ and then reports "Created kernel.xsa"
+# without writing it (ocl_util.tcl generate_fixed_hw_platform, multi-strategy branch).
+# Standalone:
+#   make timing_repair                 repair only, on the implementation runs in TEMP_DIR
+#   make link_reuse_impl [DCP=<dcp>]   v++ link --reuse_impl <dcp> (default TIMING_REPAIR_DIR/best.dcp)
+#                                      -> kernel.xsa, then LINK_POST_CMD
+TIMING_REPAIR         ?= 0
+TIMING_REPAIR_STEPS   ?=
+TIMING_REPAIR_THREADS ?= $(NUM_CORES)
+TIMING_REPAIR_DIR     ?= $(TEMP_DIR)/timing_repair
+TIMING_REPAIR_LOG     ?= $(BUILD_DIR)/timing_repair.log
+REUSE_IMPL_LDFLAGS    ?=
+DCP                   ?= $(TIMING_REPAIR_DIR)/best.dcp
+
+# drop flag $(2) and the word after it from the word list $(1) (also the $(2)=value form)
+_rabs_drop_opt = $(if $(1),$(if $(filter $(2),$(firstword $(1))),$(call _rabs_drop_opt,$(wordlist 3,$(words $(1)),$(1)),$(2)),$(filter-out $(2)=%,$(firstword $(1))) $(call _rabs_drop_opt,$(wordlist 2,$(words $(1)),$(1)),$(2))))
+VPP_LINK_REUSE_CMD = $(VPP) $(VPP_FLAGS) -l $(strip $(call _rabs_drop_opt,$(VPP_LDFLAGS),--vivado.impl.strategies)) --temp_dir $(TEMP_DIR)  -o'$(BUILD_DIR)/kernel.xsa' $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS) --reuse_impl
+VPP_LINK_CMD = $(VPP) $(VPP_FLAGS) -l $(VPP_LDFLAGS) --temp_dir $(TEMP_DIR)  -o'$(BUILD_DIR)/kernel.xsa' $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
+TIMING_REPAIR_CMD = TIMING_REPAIR_STEPS='$(TIMING_REPAIR_STEPS)' TIMING_REPAIR_THREADS=$(TIMING_REPAIR_THREADS) \
+	TIMING_REPAIR_LOG=$(TIMING_REPAIR_LOG) ./mk/script/timing_repair.sh $(TEMP_DIR) --out $(TIMING_REPAIR_DIR)
+
+ifneq ($(strip $(TIMING_REPAIR)),1)
 $(BUILD_DIR)/kernel.xsa: $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
 	$(VPP) $(VPP_FLAGS) -l $(VPP_LDFLAGS) --temp_dir $(TEMP_DIR)  -o'$(BUILD_DIR)/kernel.xsa' $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
+	$(LINK_POST_CMD)
+else
+$(BUILD_DIR)/kernel.xsa: $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
+	@mkdir -p $(TEMP_DIR) $(BUILD_DIR) && touch $(TEMP_DIR)/.rabs_link_start
+	$(VPP_LINK_CMD) || { \
+	  TIMING_REPAIR_LOG=$(TIMING_REPAIR_LOG) ./mk/script/timing_repair.sh $(TEMP_DIR) --check-link-failure $(TEMP_DIR)/.rabs_link_start || exit 1; \
+	  $(TIMING_REPAIR_CMD) || exit 1; \
+	  echo "TIMING_REPAIR: relink with --reuse_impl $(TIMING_REPAIR_DIR)/best.dcp" | tee -a $(TIMING_REPAIR_LOG); \
+	  $(VPP_LINK_REUSE_CMD) $(TIMING_REPAIR_DIR)/best.dcp $(REUSE_IMPL_LDFLAGS) || exit 1; \
+	  test -f $(BUILD_DIR)/kernel.xsa || { echo "TIMING_REPAIR: v++ --reuse_impl wrote no $(BUILD_DIR)/kernel.xsa"; exit 1; }; }
+	$(LINK_POST_CMD)
+endif
+
+.PHONY: timing_repair link_reuse_impl
+timing_repair:
+	$(TIMING_REPAIR_CMD)
+
+link_reuse_impl: $(BINARY_CONTAINER_OBJS) $(AIE_CONTAINER_OBJS)
+	@test -f $(DCP) || { echo "link_reuse_impl: no checkpoint $(DCP) (make timing_repair, or DCP=<routed dcp>)"; exit 1; }
+	$(VPP_LINK_REUSE_CMD) $(DCP) $(REUSE_IMPL_LDFLAGS)
+	@test -f $(BUILD_DIR)/kernel.xsa || { echo "link_reuse_impl: v++ --reuse_impl wrote no $(BUILD_DIR)/kernel.xsa"; exit 1; }
 	$(LINK_POST_CMD)
 
 
