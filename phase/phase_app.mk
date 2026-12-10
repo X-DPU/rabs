@@ -1,3 +1,5 @@
+# Skipped when the build is re-run elsewhere (see misc/exec.mk).
+ifeq ($(RABS_FORWARD),)
 
 
 app_without_suffix=  $(basename $(app:%/=%))
@@ -66,3 +68,5 @@ endif
 
 # the target platform (path, name, ARM or not) and its setup file -- after kernel.mk set DEVICE
 include mk/phase/phase_platform.mk
+
+endif # RABS_FORWARD (misc/exec.mk)

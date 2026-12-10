@@ -32,6 +32,55 @@ __UNDER CONSTRUCTION__
 
 __EXAMPLE COMMING SOON__
 
+## Where a build runs: host (default) or a build container
+
+Without a settings file rabs builds in the calling shell exactly as it always did: the
+build-container option changes nothing for a tree that does not use it. `make rabs-config`
+creates the tree's settings, a local file `.rabs.conf` next to the app Makefile (never
+committed: rabs lists it in the repo's local `.git/info/exclude`), first from the environment
+it finds then, so a fresh file still means a host build with the same tools:
+
+| key | meaning | first value |
+|---|---|---|
+| `RABS_EXEC` | `host` = build in the calling shell (the original behaviour); `docker` = build in this tree's build container | `host` |
+| `RABS_XILINX_ROOT`, `RABS_XILINX_VERSION` | toolchain: `<root>/Vitis/<version>` or `<root>/<version>/Vitis` | from `XILINX_VITIS` |
+| `RABS_PETALINUX_ROOT` | PetaLinux installs, `<root>/<version>` | from `PETALINUX` |
+| `RABS_LICENSE` | license servers, exported as `XILINXD_LICENSE_FILE` to every build step | from `XILINXD_LICENSE_FILE` |
+| `RABS_DOCKER` | the build-container manager (`build.sh` of the build-container setup) | empty |
+| `RABS_DOCKER_BUILD` | name of this tree's container | `rabs-<dir>-<hash>` |
+| `RABS_DOCKER_WORKSPACE` | directory mounted into it, read-write, at the same path | the directory above the app |
+| `RABS_DOCKER_MOUNTS` | more paths mounted at the same path, space separated, `:ro` = read-only | `/opt/xilinx:ro` |
+| `RABS_DOCKER_OPTS` | more options for `build.sh new`, e.g. `-c 32 -M 128g` | empty |
+
+```bash
+make rabs-config                                    # show the settings
+make rabs-config RABS_EXEC=docker RABS_DOCKER=/path/to/build.sh
+make rabs-config RABS_XILINX_VERSION=2025.2 RABS_LICENSE=2100@lic1:2100@lic2
+make all app=jev_e2e RABS_EXEC=host                 # override for one run
+make rabs-shell                                     # shell in the build container
+make rabs-stop                                      # stop the job running in it
+```
+
+`host`: as before. Only when the calling shell has no Vitis set up (no `XILINX_VITIS`) does
+rabs source the configured toolchain, PetaLinux and XRT for the build; with a Vitis of another
+version than the file says, it warns and uses the shell's.
+
+`docker`: the whole `make` invocation (goals, `VAR=value` arguments, `-j`, `-k`) is re-run with
+`build.sh run` in this tree's build container, and nothing else of rabs is read on the host,
+so the host needs no Xilinx environment at all. The container is created on first use, and
+recreated (when no job runs in it) when the toolchain, version, workspace, mounts, user or the
+base image no longer match. Inside a build container rabs always builds right there. One job
+at a time per container: a second `make` while one runs is refused, not queued.
+
+File ownership -- identity passthrough: the container build runs as you, with the same user
+name, uid, gid, supplementary groups and the umask of the shell that ran `make`. Everything it
+writes into the workspace is owned and permissioned exactly as a host build would leave it, so
+the results can be used, checked, changed and deleted outside the container, and a tree can
+switch between `host` and `docker` at any time. (Building as root is not offered here for that
+reason; the container's HOME is its own, so your `~/.bashrc` and `~/.Xilinx` stay out of it.)
+Implementation: `misc/exec.mk` (read first by `phase/phase_init.mk`; the phase files are
+skipped while forwarding) and `script/rabs_exec.sh`.
+
 ## Platform -> board -> components -> app
 
 One app tree builds for different devices. What differs is fixed in layers (nothing is

@@ -1,3 +1,8 @@
+# Where this build runs (host or the build container) and with which toolchain:
+# see misc/exec.mk. When the build is re-run elsewhere (RABS_FORWARD), nothing
+# below -- nor the other phase files -- is read here.
+include mk/misc/exec.mk
+ifeq ($(RABS_FORWARD),)
 
 
 include mk/misc/color.mk
@@ -110,3 +115,5 @@ PROJECT_PATH :=.
 
 
 
+
+endif # RABS_FORWARD (misc/exec.mk)
