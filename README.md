@@ -69,7 +69,8 @@ version than the file says, it warns and uses the shell's.
 `build.sh run` in this tree's build container, and nothing else of rabs is read on the host,
 so the host needs no Xilinx environment at all. The container is created on first use, and
 recreated (when no job runs in it) when the toolchain, version, workspace, mounts, user or the
-base image no longer match. Inside a build container rabs always builds right there. One job
+base image no longer match. Inside a build container rabs always builds right there. The targets that open a desktop
+program (`subl_project`, `display_topo`) always run on the host. One job
 at a time per container: a second `make` while one runs is refused, not queued.
 
 File ownership -- identity passthrough: the container build runs as you, with the same user

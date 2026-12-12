@@ -26,6 +26,9 @@
 RABS_CONF    ?= .rabs.conf
 RABS_EXEC_SH := mk/script/rabs_exec.sh
 RABS_SETUP_GOALS := rabs-config rabs-shell rabs-stop
+# targets that open a program on your desktop (editor, file browser): never
+# forwarded, they run on the host as before
+RABS_HOST_GOALS  := subl_project gen_subl_project display_topo
 
 RABS_CONF_FOUND := $(wildcard $(RABS_CONF))
 ifneq ($(RABS_CONF_FOUND),)
@@ -52,7 +55,7 @@ RABS_IN_CONTAINER := $(if $(wildcard /run/buildenv.ready),1)
 
 RABS_GOALS   := $(or $(MAKECMDGOALS),rabs-default-goal)
 RABS_FORWARD :=
-ifneq ($(filter-out $(RABS_SETUP_GOALS),$(RABS_GOALS)),)
+ifneq ($(filter-out $(RABS_SETUP_GOALS) $(RABS_HOST_GOALS),$(RABS_GOALS)),)
   ifeq ($(RABS_EXEC_MODE),docker)
     ifeq ($(RABS_IN_CONTAINER),)
       RABS_FORWARD := docker
