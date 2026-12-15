@@ -90,6 +90,15 @@ def register_segments(path, master):
         rng = (int(a['BASEVALUE'], 16), int(a['HIGHVALUE'], 16), a.get('SLAVEBUSINTERFACE', ''))
         if rng not in found.setdefault(inst, []):
             found[inst].append(rng)
+    # MEMRANGE's INSTANCE is the cell's hierarchical path flattened with '_' (a CU that v++
+    # places inside a hierarchy, e.g. hbmdpu's /VitisRegion/vadd_1, is "VitisRegion_vadd_1"),
+    # while ip_layout.json names the CU "vadd_1": key every cell by the leaf of its MODULE
+    # FULLNAME as well (a top-level cell's leaf is its INSTANCE, so nothing changes there)
+    leaf = {}
+    for m in re.finditer(r'<MODULE\s+([^>]*)>', hwh):
+        a = dict(attr.findall(m.group(1)))
+        if a.get('INSTANCE') and a.get('FULLNAME'):
+            leaf[a['INSTANCE']] = a['FULLNAME'].rstrip('/').rsplit('/', 1)[-1]
     segs = {}
     for inst, rngs in found.items():
         ctrl = [r for r in rngs if 'control' in r[2].lower()]
@@ -98,6 +107,13 @@ def register_segments(path, master):
             print(f"hwh_map: {inst} has {len(rngs)} register blocks on {master} and none is a control "
                   f"port -- using the lowest, 0x{pick[0]:X} ({pick[2]})", file=sys.stderr)
         segs[inst] = (pick[0], pick[1])
+        short = leaf.get(inst, inst)
+        if short != inst:
+            if short in segs and segs[short] != segs[inst]:
+                print(f"hwh_map: leaf name {short} is ambiguous on {master} -- use the full name {inst}",
+                      file=sys.stderr)
+            else:
+                segs.setdefault(short, segs[inst])
     return segs
 
 
