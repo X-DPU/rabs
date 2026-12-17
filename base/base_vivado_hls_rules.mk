@@ -48,11 +48,17 @@ $(TEMP_DIR)/$(UPPER_DIR)/$(APP_DIR)/%.xo: $(UPPER_DIR)/$(APP_DIR)/%.cpp
 	mk/script/extract_cflags.sh $(TEMP_DIR)/$(COMPILE_APP_DIR)/cflags_ori $(TEMP_DIR)/$(COMPILE_APP_DIR)/cflags
 	@rm -rf project_$(KERNEL_NAME)
 
-	@[ -e ${LOCAL_CONFIG_FILE} ] && { \
-		faketime '2021-01-01 00:00:00' vitis_hls mk/script/run_vitis_hls.tcl $(KERNEL_NAME) ${__HLS_DEVICE__} '$(<)' "$(TEMP_DIR)/$(COMPILE_APP_DIR)/cflags" '$@' "$(TEMP_DIR)" $(APP);\
-	} || { \
-		faketime '2021-01-01 00:00:00' vitis_hls mk/script/run_vitis_hls.tcl $(KERNEL_NAME) ${__HLS_DEVICE__} '$(<)' "$(TEMP_DIR)/$(COMPILE_APP_DIR)/cflags" '$@' "$(TEMP_DIR)" $(APP);\
-	}
+	@# Vitis up to 2024.x: the standalone vitis_hls (its Tcl takes argv). From 2025.1 on there is no
+	@# vitis_hls binary: the same Tcl runs under `vitis-run --mode hls --tcl`, which forwards no script
+	@# arguments, so run_vitis_hls.tcl also reads them from the environment (RABS_HLS_*).
+	@if command -v vitis_hls >/dev/null 2>&1; then \
+		faketime '2021-01-01 00:00:00' vitis_hls mk/script/run_vitis_hls.tcl $(KERNEL_NAME) ${__HLS_DEVICE__} '$(<)' "$(TEMP_DIR)/$(COMPILE_APP_DIR)/cflags" '$@' "$(TEMP_DIR)" $(APP); \
+	else \
+		RABS_HLS_FUNC=$(KERNEL_NAME) RABS_HLS_PART=${__HLS_DEVICE__} RABS_HLS_SRC='$(<)' RABS_HLS_CFLAGS_FILE="$(TEMP_DIR)/$(COMPILE_APP_DIR)/cflags" \
+		RABS_HLS_OUT='$(abspath $@)' RABS_HLS_BUILD="$(TEMP_DIR)" RABS_HLS_APP=$(APP) \
+		vitis-run --mode hls --tcl mk/script/run_vitis_hls.tcl; \
+	fi
+	@test -f '$@' || { echo "rabs: HLS of $(KERNEL_NAME) wrote no $@"; exit 1; }
 	#tempary not support configure file, $(VPP) $(VPP_FLAGS) -c -k $(KERNEL_NAME) --temp_dir $(TEMP_DIR)/$(COMPILE_APP_DIR)  -I '$(<D)' -o'$@' '$<' ;\
 	#echo "$(COMPILE_APP_DIR)$(KERNEL_NAME)" > $(BUILD_DIR)/log_path/$(KERNEL_NAME)
 	# driver reg-map header: keep a copy at the top of THIS kernel's hls_proj (each

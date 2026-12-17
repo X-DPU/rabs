@@ -18,7 +18,7 @@ flag+=" --add-section EMBEDDED_METADATA:RAW:${file_path}/embedded_metadata.xml "
 
 
 rm ${output_file}
-xclbinutil --force --target hw ${flag}   --input  ${filename}  --output ${output_file}
+${RABS_XCLBINUTIL:-xclbinutil} --force --target hw ${flag}   --input  ${filename}  --output ${output_file}
 
-xclbinutil --quiet --force --info ${output_file}.info --input ${output_file}
+${RABS_XCLBINUTIL:-xclbinutil} --quiet --force --info ${output_file}.info --input ${output_file}
 

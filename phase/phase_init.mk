@@ -1,3 +1,8 @@
+# Where this build runs (host or the build container) and with which toolchain:
+# see misc/exec.mk. When the build is re-run elsewhere (RABS_FORWARD), nothing
+# below -- nor the other phase files -- is read here.
+include mk/misc/exec.mk
+ifeq ($(RABS_FORWARD),)
 
 
 include mk/misc/color.mk
@@ -48,7 +53,19 @@ RMDIR = rm -rf
 EDITOR = subl
 CAT = cat
 
-VPP := v++
+# xclbinutil: v++'s last link step and the xclbin scripts run XRT's xclbinutil when XILINX_XRT is
+# set. A host XRT built for another OS release (the Ubuntu 20.04 /opt/xilinx/xrt mounted into the
+# 22.04 build container: libcrypto 1.1, boost 1.71) cannot load there, so then the tools' own copy
+# is used instead: XILINX_XRT is withheld from v++ (the link needs no XRT) and the scripts call
+# $(RABS_XCLBINUTIL), the Vitis wrapper, which runs its bundled xclbinutil when XILINX_XRT is unset.
+ifneq ($(shell test -n "$(XILINX_XRT)" && "$(XILINX_XRT)/bin/xclbinutil" --version >/dev/null 2>&1 && echo ok),ok)
+  RABS_VPP_ENV := env -u XILINX_XRT
+  export RABS_XCLBINUTIL := env -u XILINX_XRT $(XILINX_VITIS)/bin/xclbinutil
+else
+  RABS_VPP_ENV :=
+  export RABS_XCLBINUTIL := xclbinutil
+endif
+VPP := $(RABS_VPP_ENV) v++
 
 
 
@@ -110,3 +127,5 @@ PROJECT_PATH :=.
 
 
 
+
+endif # RABS_FORWARD (misc/exec.mk)

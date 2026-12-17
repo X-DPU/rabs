@@ -14,7 +14,7 @@ flag+=" --dump-section MEM_TOPOLOGY:JSON:${file_path}/mem_topology.json "
 flag+=" --dump-section EMBEDDED_METADATA:RAW:${file_path}/embedded_metadata.xml "
 
 
-xclbinutil --info --input ${filename}
+${RABS_XCLBINUTIL:-xclbinutil} --info --input ${filename}
 
 
-xclbinutil  --force   ${flag} --input ${filename}
+${RABS_XCLBINUTIL:-xclbinutil}  --force   ${flag} --input ${filename}

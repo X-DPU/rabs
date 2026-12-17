@@ -40,6 +40,8 @@ def main():
         if a.get('MEMTYPE') != 'REGISTER':
             continue
         inst = a.get('INSTANCE', '')
+        if inst.startswith('VitisRegion_'):   # Vitis 2026.1 hand-off naming, see hwh_map.py
+            inst = inst[len('VitisRegion_'):]
         blk = a.get('ADDRESSBLOCK', 'Reg')
         base = int(a['BASEVALUE'], 16)
         high = int(a['HIGHVALUE'], 16)

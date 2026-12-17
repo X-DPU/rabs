@@ -1,3 +1,5 @@
+# Skipped when the build is re-run elsewhere (see misc/exec.mk).
+ifeq ($(RABS_FORWARD),)
 ############################## Setting up Kernel Variables ##############################
 # Kernel compiler global settings
 VPP_FLAGS += -t $(TARGET) --platform $(DEVICE) --save-temps --verbose
@@ -199,3 +201,5 @@ build: check-vitis  $(BINARY_CONTAINERS)
 xclbin: build
 
 
+
+endif # RABS_FORWARD (misc/exec.mk)

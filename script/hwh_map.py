@@ -87,6 +87,10 @@ def register_segments(path, master):
         if a.get('MASTERBUSINTERFACE') != master or a.get('MEMTYPE') != 'REGISTER':
             continue
         inst = a.get('INSTANCE', '')
+        # Vitis 2026.1 places the kernels in a 'VitisRegion' hierarchy and the hand-off names
+        # them VitisRegion_<cu>; the CU name the xclbin / kernel.cfg use is without that prefix
+        if inst.startswith('VitisRegion_'):
+            inst = inst[len('VitisRegion_'):]
         rng = (int(a['BASEVALUE'], 16), int(a['HIGHVALUE'], 16), a.get('SLAVEBUSINTERFACE', ''))
         if rng not in found.setdefault(inst, []):
             found[inst].append(rng)

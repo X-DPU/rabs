@@ -20,6 +20,6 @@ flag+="--add-section PARTITION_METADATA:JSON:partition_metadata.json "
 flag+="--add-section CLOCK_FREQ_TOPOLOGY:JSON:clock_freq_topology.json "
 flag+="--add-section EMBEDDED_METADATA:RAW:embedded_metadata_vecadd.xml "
 
-xclbinutil --force --target hw --key-value SYS:dfx_enable:true ${flag}   --key-value SYS:PlatformVBNV:xilinx_vck5000_gen4x8_qdma_2_202220_1 --output ulp.xclbin
+${RABS_XCLBINUTIL:-xclbinutil} --force --target hw --key-value SYS:dfx_enable:true ${flag}   --key-value SYS:PlatformVBNV:xilinx_vck5000_gen4x8_qdma_2_202220_1 --output ulp.xclbin
 
-xclbinutil --quiet --force --info ulp.xclbin.info --input ulp.xclbin
+${RABS_XCLBINUTIL:-xclbinutil} --quiet --force --info ulp.xclbin.info --input ulp.xclbin

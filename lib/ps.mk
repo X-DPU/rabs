@@ -1,6 +1,8 @@
 ARM_CXX			:= aarch64-linux-gnu-g++
 ARM_CPP_FLAGS	+=  -D__PS_ENABLE_AIE__ -Wall
-ARM_SYSROOT		?= ../release/sysroots/cortexa72-cortexa53-xilinx-linux/
+# the SDK sysroot bsp/edf.sh unpacks into release/ (EDF 2026.1: cortexa72-cortexa53-amd-linux;
+# PetaLinux 2022.1 had cortexa72-cortexa53-xilinx-linux) -- match either
+ARM_SYSROOT		?= $(firstword $(wildcard ../release/sysroots/cortexa72-*-linux/) ../release/sysroots/cortexa72-cortexa53-amd-linux/)
 
 XRT_INCLUDE     := $(ARM_SYSROOT)/usr/include/xrt
 AIE_LINKER      := $(ARM_SYSROOT)/lib

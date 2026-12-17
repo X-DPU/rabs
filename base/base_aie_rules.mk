@@ -15,6 +15,9 @@ AIE_PS_APP += $(TEMP_DIR)/$(UPPER_DIR)/$(APP_DIR)/${APP}.aie_ctrl.app
 
 AIE_PS_SRC += $(UPPER_DIR)/$(APP_DIR)/src/graph.cpp
 AIE_PS_SRC += $(UPPER_DIR)/$(APP_DIR)/Work/ps/c_rts/aie_control_xrt.cpp
+# aiecompiler 2026.1 writes the control code with the graph's own include paths
+# (#include "src/kernels.h", relative to the graph directory it ran in)
+AIE_PS_CPP_FLAGS += -I $(UPPER_DIR)/$(APP_DIR)
 
 $(TEMP_DIR)/$(UPPER_DIR)/$(APP_DIR)/${APP}.ps.app: ${AIE_PS_SRC}
 	@${ECHO} ${RED} "start compile arm program" ${NC}

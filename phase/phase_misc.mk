@@ -1,3 +1,5 @@
+# Skipped when the build is re-run elsewhere (see misc/exec.mk).
+ifeq ($(RABS_FORWARD),)
 
 include ./mk/misc/utils.mk
 XSA :=
@@ -214,3 +216,5 @@ display_topo: connect_info
 .PHONY: bd_topo
 bd_topo:
 	vivado -mode batch -source mk/tcl/save_bd.tcl -tclargs  ${TEMP_DIR}
+
+endif # RABS_FORWARD (misc/exec.mk)
