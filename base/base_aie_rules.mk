@@ -48,6 +48,14 @@ inner_aie_clean:
 
 #- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 #Compile AIE code
+# aiecompiler 2026.1 inserts loop pragmas on its own at the default --xlopt=1 (chess_prepare_for_pipelining,
+# chess_flatten_loop, chess_loop_range: 1979 in the 90 distinct tile programs of jev_e2e). 2022.1 inserts none, and the help text of
+# both says "--xlopt=2 only". The inserted pragmas make wrong hardware code while x86sim stays exact (jev_e2e: every
+# answer wrong; the same source is exact without them) or stop the compile ("Mist is unable to flatten", jev_layer0).
+# So: only the pragmas written in the source. AIE_ANNOTATE_PRAGMA=true gives the tool's default back.
+AIE_ANNOTATE_PRAGMA ?= false
+AIE_XLOPT_FLAGS ?= --Xxloptstr=-annotate-pragma=$(AIE_ANNOTATE_PRAGMA)
+
 aie_compile: libadf.a
 
 libadf.a: src/*
@@ -58,7 +66,7 @@ libadf.a: src/*
 	@mkdir -p Work
 	@# aiecompiler keeps a file open per tile (guidance JSONs): with a 1024 open-file soft limit (tmux) aieir_be
 	@# segfaults on a large graph after the core compiles. Raise the soft limit to the hard one for this run.
-	@ulimit -n $$(ulimit -Hn) 2>/dev/null; aiecompiler --target=hw --include="." --platform=${AIE_PLATFORM} --include="src" ${AIE_FLAGS} --workdir=./Work src/graph.cpp
+	@ulimit -n $$(ulimit -Hn) 2>/dev/null; aiecompiler --target=hw --include="." --platform=${AIE_PLATFORM} --include="src" ${AIE_XLOPT_FLAGS} ${AIE_FLAGS} --workdir=./Work src/graph.cpp
 
 aie_compile_x86:
 	@echo "INFO:- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -"
