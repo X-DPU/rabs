@@ -18,6 +18,7 @@
 #
 # KEY=VALUE arguments override <conf> for this call only (config: written).
 set -euo pipefail
+RABS_MK_DOCKER=$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/docker/build.sh   # rabs' own build container setup
 
 KEYS=(RABS_EXEC RABS_XILINX_ROOT RABS_XILINX_VERSION RABS_PETALINUX_ROOT RABS_LICENSE
       RABS_DOCKER RABS_DOCKER_BUILD RABS_DOCKER_WORKSPACE RABS_DOCKER_MOUNTS
@@ -77,7 +78,7 @@ RABS_PETALINUX_ROOT=$RABS_PETALINUX_ROOT
 RABS_LICENSE=$RABS_LICENSE
 
 # --- docker only ---------------------------------------------------------------
-# the build-container manager (control/vivado/build.sh)
+# the build-container manager (empty = rabs' own mk/docker/build.sh)
 RABS_DOCKER=$RABS_DOCKER
 # name of this tree's build container, and the directory mounted into it
 RABS_DOCKER_BUILD=$RABS_DOCKER_BUILD
@@ -106,7 +107,7 @@ settings_file() {   # the Vitis (else Vivado) settings script of the configured 
 src() { local f=$1; shift; source "$f" >/dev/null 2>&1; }   # no arguments leak into $f
 
 need_docker() {
-    [ -n "$RABS_DOCKER" ] || die "RABS_DOCKER is not set: make rabs-config RABS_DOCKER=<path to build.sh>"
+    [ -n "$RABS_DOCKER" ] || RABS_DOCKER=$RABS_MK_DOCKER                 # empty = rabs' own (mk/docker/build.sh)
     [ -x "$RABS_DOCKER" ] || die "RABS_DOCKER=$RABS_DOCKER is not an executable"
     [ -n "$RABS_DOCKER_BUILD" ] || die "RABS_DOCKER_BUILD is not set"
     return 0
@@ -179,8 +180,8 @@ show() {
         local f; f=$(settings_file || true)
         echo "  toolchain settings     ${f:-(none found for these values)}"
         echo "  (host: used only when the calling shell has no Vitis set up; XILINX_VITIS=${XILINX_VITIS:-unset})"
-    elif [ -n "$RABS_DOCKER" ] && [ -x "$RABS_DOCKER" ]; then
-        echo "build container:"
+    elif RABS_DOCKER=${RABS_DOCKER:-$RABS_MK_DOCKER}; [ -x "$RABS_DOCKER" ]; then
+        echo "build container ($RABS_DOCKER):"
         "$RABS_DOCKER" info "$RABS_DOCKER_BUILD" 2>/dev/null | sed 's/^/  /' || echo "  not created yet (the next build creates it)"
     fi
 }
@@ -204,7 +205,7 @@ init_conf() {
     fi
     [ -n "${PETALINUX:-}" ] && RABS_PETALINUX_ROOT=$(dirname "$PETALINUX")
     RABS_LICENSE=${XILINXD_LICENSE_FILE:-${LM_LICENSE_FILE:-}}
-    RABS_DOCKER=${RABS_DOCKER_DEFAULT:-$(command -v vivado-build 2>/dev/null || true)}
+    RABS_DOCKER=${RABS_DOCKER_DEFAULT:-$RABS_MK_DOCKER}                # rabs' own build container (mk/docker)
     RABS_DOCKER_WORKSPACE=$(realpath ..)                       # the tree above the app
     base=$(basename "$RABS_DOCKER_WORKSPACE" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_.\n-' '-' | cut -c1-28)
     RABS_DOCKER_BUILD="rabs-${base#-}-$(printf '%s' "$RABS_DOCKER_WORKSPACE" | md5sum | cut -c1-6)"

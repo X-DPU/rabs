@@ -1,0 +1,37 @@
+#!/bin/bash
+# Installed as petalinux-build, petalinux-config, ... in front of the real
+# tools. As a normal user it only forwards. As root -- which PetaLinux and
+# bitbake refuse in several places -- it starts the real tool as non-root:
+#   * project owned by a normal user: as that user (files stay theirs);
+#   * project owned by root: through `fakeuid`, so the tool sees uid 1000 but
+#     still reads and writes as root.
+# Nothing in the PetaLinux install or in the project is modified.
+me=$(basename "$0")
+real=""
+IFS=: read -ra _p <<<"$PATH"
+for d in "${_p[@]}"; do
+    [ "$d" = /opt/buildenv/bin ] && continue
+    [ -x "$d/$me" ] && { real="$d/$me"; break; }
+done
+[ -n "$real" ] || { echo "$me: real tool not found in PATH (is PetaLinux mounted and env.sh sourced?)" >&2; exit 127; }
+[ "$(id -u)" = 0 ] || exec "$real" "$@"
+
+# the directory whose owner decides: -p/--project, else the enclosing project, else cwd
+dir=""; prev=""
+for a in "$@"; do
+    case "$prev" in -p|--project) dir=$a ;; esac
+    case "$a" in --project=*) dir=${a#--project=} ;; esac
+    prev=$a
+done
+if [ -z "$dir" ]; then
+    d=$PWD; dir=$PWD
+    while [ "$d" != / ]; do [ -d "$d/.petalinux" ] && { dir=$d; break; }; d=$(dirname "$d"); done
+fi
+owner=$(stat -c %u "$dir" 2>/dev/null || echo 0)
+if [ "$owner" != 0 ]; then
+    grp=$(stat -c %g "$dir")
+    export HOME=/home/uid$owner USER=uid$owner LOGNAME=uid$owner
+    mkdir -p "$HOME" && chown "$owner:$grp" "$HOME"
+    exec gosu "$owner:$grp" "$real" "$@"
+fi
+exec /opt/buildenv/bin/fakeuid "$real" "$@"

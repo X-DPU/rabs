@@ -1,0 +1,6 @@
+#!/bin/bash
+# Run any command so that it sees a non-root uid (for tools that refuse root,
+# e.g. bitbake in a plain Yocto / EDF build):   nonroot bitbake <target>
+# A non-root caller is passed straight through. See fakeuid.c.
+[ $# -gt 0 ] || { echo "usage: nonroot <command> [args...]" >&2; exit 2; }
+exec /opt/buildenv/bin/fakeuid "$@"

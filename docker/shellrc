@@ -1,0 +1,4 @@
+# rc file for interactive shells in a build container
+[ -f /etc/bash.bashrc ] && source /etc/bash.bashrc
+source /opt/buildenv/env.sh
+PS1="[${BUILD_NAME:-build} \u \W]\$ "

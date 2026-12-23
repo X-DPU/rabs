@@ -46,7 +46,7 @@ it finds then, so a fresh file still means a host build with the same tools:
 | `RABS_XILINX_ROOT`, `RABS_XILINX_VERSION` | toolchain: `<root>/Vitis/<version>` or `<root>/<version>/Vitis` | from `XILINX_VITIS` |
 | `RABS_PETALINUX_ROOT` | PetaLinux installs, `<root>/<version>` | from `PETALINUX` |
 | `RABS_LICENSE` | license servers, exported as `XILINXD_LICENSE_FILE` to every build step | from `XILINXD_LICENSE_FILE` |
-| `RABS_DOCKER` | the build-container manager (`build.sh` of the build-container setup) | empty |
+| `RABS_DOCKER` | the build-container manager; empty = rabs' own `docker/build.sh` (image: `docker/Dockerfile`) | empty |
 | `RABS_DOCKER_BUILD` | name of this tree's container | `rabs-<dir>-<hash>` |
 | `RABS_DOCKER_WORKSPACE` | directory mounted into it, read-write, at the same path | the directory above the app |
 | `RABS_DOCKER_MOUNTS` | more paths mounted at the same path, space separated, `:ro` = read-only | `/opt/xilinx:ro` |
@@ -54,7 +54,7 @@ it finds then, so a fresh file still means a host build with the same tools:
 
 ```bash
 make rabs-config                                    # show the settings
-make rabs-config RABS_EXEC=docker RABS_DOCKER=/path/to/build.sh
+make rabs-config RABS_EXEC=docker                  # rabs' own container (docker/); RABS_DOCKER=<build.sh> for another
 make rabs-config RABS_XILINX_VERSION=2025.2 RABS_LICENSE=2100@lic1:2100@lic2
 make all app=jev_e2e RABS_EXEC=host                 # override for one run
 make rabs-shell                                     # shell in the build container
@@ -81,6 +81,17 @@ switch between `host` and `docker` at any time. (Building as root is not offered
 reason; the container's HOME is its own, so your `~/.bashrc` and `~/.Xilinx` stay out of it.)
 Implementation: `misc/exec.mk` (read first by `phase/phase_init.mk`; the phase files are
 skipped while forwarding) and `script/rabs_exec.sh`.
+
+The container setup is part of rabs, in `docker/` (README there): `Dockerfile` (one image per OS,
+`vivado-build:ubuntu20.04` for 2022.1 and `vivado-build:ubuntu22.04` for 2025.x / 2026.x with the
+EDF/Yocto host packages and `libdebuginfod1` for aiecompiler 2026.1), `build.sh` (images and
+containers), entrypoint and job wrapper. Nothing has to be prepared on a new host: the first docker
+build builds the base image (about 10 min), then creates the tree's container (`vb-<RABS_DOCKER_BUILD>`).
+Job logs are kept outside the tree, in `~/.local/state/rabs-docker/<host>/<build>/` (`BUILD_LOGS`
+overrides). Clean up with `docker/build.sh rm <build>` per container and
+`docker image rm vivado-build:ubuntu22.04` for the image; both come back on the next docker build.
+A multi-strategy link keeps its other implementation runs going after one met timing and holds the
+container's job lock (`build busy`): `make rabs-stop`, or stop that container's own vrs process tree.
 
 ## Platform -> board -> components -> app
 
